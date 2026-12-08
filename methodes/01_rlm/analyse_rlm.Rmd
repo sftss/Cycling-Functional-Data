@@ -1,0 +1,44 @@
+---
+title: "Régression linéaire multiple - Prédiction de la puissance d'un cycliste"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = "C:/Users/remyg/Documents/Cycling-Functional-Data")
+```
+
+```{r packages}
+library(car)
+library(ggplot2)
+```
+
+```{r chargement-donnees}
+load("data/cycling.Rdata")
+
+n <- nrow(cycling$WATTS) # 216 observations
+T_len <- ncol(cycling$WATTS) # 1800 instants
+
+# une ligne = une serie a un instant t:
+df <- data.frame(
+  serie = rep(seq_len(n), each = T_len),
+  t = rep(seq_len(T_len), times = n),
+  WATTS = as.vector(t(cycling$WATTS)),
+  CAD = as.vector(t(cycling$CAD)),
+  KPH = as.vector(t(cycling$KPH)),
+  HR = as.vector(t(cycling$HR)),
+  ALT = as.vector(t(cycling$ALT)),
+  SLOPE = as.vector(t(cycling$SLOPE)),
+  TEMP = as.vector(t(cycling$TEMP))
+)
+
+split_df <- read.csv("data/split_indices.csv")
+id_train <- split_df$serie[split_df$set == "train"]
+id_test  <- split_df$serie[split_df$set == "test"]
+
+train <- df[df$serie %in% id_train, ]
+test  <- df[df$serie %in% id_test, ]
+
+cat("Observations train :", nrow(train), "(", length(id_train), "séries )\n")
+cat("Observations test  :", nrow(test),  "(", length(id_test),  "séries )\n")
+```
+
