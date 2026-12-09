@@ -1,0 +1,165 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[round]{natbib}
+\usepackage{hyperref}
+
+\newcommand{\todo}[1]{\textcolor{red}{[À COMPLÉTER : #1]}}
+\newcommand{\R}{\mathbb{R}}
+
+\title{Prédire la puissance développée par un cycliste\\à partir de données de capteurs embarqués}
+\author{Zakaria Boutarfa, Victor Charreyron, Rémy Gouhier, Sofian Lyadi, Sefer Tasdemir}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Les capteurs embarqués sur les vélos mesurent à haute fréquence des variables physiologiques et mécaniques (vitesse, cadence, fréquence cardiaque, altitude, pente, température) ainsi que la puissance développée par le cycliste. Le capteur de puissance restant coûteux et peu répandu, nous cherchons à prédire la puissance à partir des autres mesures disponibles. Ce document présente le jeu de données \texttt{cycling}, le protocole d'évaluation commun retenu par le groupe et les quatre approches qui seront implémentées et comparées en R : régression linéaire multiple, modèle linéaire mixte, réseaux de neurones multivariés et régression sur données fonctionnelles.
+\end{abstract}
+
+\section{Introduction}
+
+Les objets connectés dédiés au sport produisent des mesures à haute fréquence qui prennent la forme de séries temporelles multivariées. En cyclisme, la puissance est l'indicateur le plus direct de l'effort produit, mais sa mesure nécessite un capteur dédié absent de la majorité des vélos. L'objectif de ce projet est donc de \textbf{prédire la puissance développée par un cycliste à partir des autres variables mesurées}.
+
+Nous comparons quatre approches prenant progressivement en compte la structure temporelle des données :
+\begin{enumerate}
+  \item une régression linéaire multiple (référence sans structure temporelle) ;
+  \item un modèle linéaire mixte introduisant un effet aléatoire par série ;
+  \item une régression multivariée par réseaux de neurones (\texttt{torch}) ;
+  \item une approche par données fonctionnelles (FDA).
+\end{enumerate}
+
+La section~\ref{sec:donnees} décrit les données et le protocole d'évaluation. La section~\ref{sec:methodes} présente les quatre méthodes retenues.
+
+\section{Données et protocole d'évaluation}\label{sec:donnees}
+
+\subsection{Le jeu de données \texttt{cycling}}
+
+Nous utilisons le jeu de données \texttt{cycling} mis à disposition par J.~Jacques, il regroupe les mesures enregistrées d'un cycliste. Le jeu de données comprend $n=216$ séries de $T=1800$ instants (30~minutes à 1~Hz) pour neuf variables, sans aucune valeur manquante (tableau~\ref{tab:variables} et figure~\ref{fig:serie}).
+\begin{table}[ht]
+\centering
+\small
+\caption{Variables du jeu de données \texttt{cycling} et statistiques descriptives ($216\times 1800$ mesures).}
+\label{tab:variables}
+\begin{tabular}{llrrrr}
+\toprule
+Variable & Description (unité) & Min. & Moyenne & Max. & Écart-type \\
+\midrule
+\texttt{WATTS} & Puissance (W) -- \textbf{cible} & 0 & 167{,}17 & 1350 & 139{,}02 \\
+\texttt{CAD}   & Cadence de pédalage (tr/min)    & 0 & 83{,}81  & 146  & 28{,}62 \\
+\texttt{KPH}   & Vitesse (km/h)                  & 0 & 26{,}60  & 75{,}01 & 8{,}38 \\
+\texttt{HR}    & Fréquence cardiaque (bpm)       & 0 & 120{,}94 & 184  & 23{,}22 \\
+\texttt{ALT}   & Altitude (m)                    & $-12$ & 245{,}86 & 1053{,}6 & 106{,}47 \\
+\texttt{SLOPE} & Pente (\%)                      & $-19{,}8$ & 0{,}67 & 18{,}82 & 2{,}68 \\
+\texttt{TEMP}  & Température ($^\circ$C)         & 0 & 16{,}69  & 42   & 8{,}71 \\
+\texttt{SECS}  & Temps écoulé (s)                & 0 & 919{,}46 & 2343 & 526{,}61 \\
+\texttt{KM}    & Distance parcourue (km)         & 0 & 6{,}54   & 21{,}52 & 4{,}29 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/cycling_data.pdf}
+\caption{Exemple d'une série du jeu de données \texttt{cycling}.}
+\label{fig:serie}
+\end{figure}
+
+L'exploration des données met en évidence plusieurs points :
+\begin{itemize}
+  \item \textbf{Distribution de la cible :} environ 9\,\% des mesures de puissance sont nulles (phases de roue libre, où la cadence est nulle), tandis que les pics atteignent 1350~W. La distribution est asymétrique et fortement concentrée en zéro.
+  \item \textbf{Covariables retenues :} comme dans \citet{jacques2022}, \texttt{SECS} et \texttt{KM} sont écartées, ce qui laisse $p=6$ covariables : \texttt{CAD}, \texttt{KPH}, \texttt{HR}, \texttt{ALT}, \texttt{SLOPE} et \texttt{TEMP}. Les corrélations marginales de Pearson avec \texttt{WATTS} sont les plus marquées pour \texttt{HR} ($0{,}48$), \texttt{SLOPE} ($0{,}38$) et \texttt{CAD} ($0{,}34$), contre $0{,}07$ pour \texttt{ALT}, $0{,}01$ pour \texttt{KPH} et $0{,}00$ pour \texttt{TEMP}.
+  \item \textbf{Grille temporelle et anomalies :} bien que 46 séries présentent au moins un saut dans \texttt{SECS} et qu'une série affiche une température nulle, toutes les séries sont conservées en l'état et traitées sur une grille régulière $t\in\{1,\dots,1800\}$.
+\end{itemize}
+
+\subsection{Protocole de séparation et critères d'évaluation}\label{subsec:split}
+
+Pour garantir une comparaison équitable entre les quatre méthodes :
+\begin{itemize}
+  \item \textbf{Découpage par série :} en raison de la forte autocorrélation et du cadre multivarié/fonctionnel, l'unité statistique est la série complète. Un tirage aléatoire simple avec la graine fixée à \texttt{2026} partitionne les $n=216$ séries en $n_{\mathrm{train}}=162$ séries d'apprentissage (75\,\%) et $n_{\mathrm{test}}=54$ séries de test (25\,\%).
+  \item \textbf{Hyperparamètres et validation croisée :} l'échantillon test n'est utilisé que pour l'évaluation finale. Le réglage des hyperparamètres et l'estimation de la variabilité des performances reposeront sur une validation croisée à $K$ blocs (par série) sur l'échantillon d'apprentissage.
+  \item \textbf{Critères de comparaison :} sur l'ensemble des $n_{\mathrm{test}}\times T$ observations de test (séries d'indices $\mathcal{I}_{\mathrm{test}}$), les méthodes seront évaluées selon la $\mathrm{RMSE}$, la $\mathrm{MAE}$ et le $R^2$ :
+\end{itemize}
+\begin{align}
+  \mathrm{RMSE} &= \sqrt{\frac{1}{n_{\mathrm{test}}T}\sum_{i\in\mathcal{I}_{\mathrm{test}}}\sum_{t=1}^{T}\big(y_i(t)-\hat y_i(t)\big)^2}, \\
+  \mathrm{MAE}  &= \frac{1}{n_{\mathrm{test}}T}\sum_{i\in\mathcal{I}_{\mathrm{test}}}\sum_{t=1}^{T}\big|y_i(t)-\hat y_i(t)\big|, \\
+  R^2           &= 1-\frac{\sum_{i\in\mathcal{I}_{\mathrm{test}}}\sum_{t=1}^{T}\big(y_i(t)-\hat y_i(t)\big)^2}{\sum_{i\in\mathcal{I}_{\mathrm{test}}}\sum_{t=1}^{T}\big(y_i(t)-\bar y\big)^2},
+\end{align}
+Où $\bar y$ est la moyenne des $y_i(t)$ sur l'ensemble de test.
+Nous analyserons également la distribution de l'erreur série par série, le temps de calcul et l'interprétabilité.
+
+\section{Méthodes envisagées}\label{sec:methodes}
+
+Pour la série $i\in\{1,\dots,n\}$ et l'instant $t\in\{1,\dots,T\}$, on note $y_i(t)$ la puissance, $\bm{x}_i(t)=(x_{i1}(t),\dots,x_{ip}(t))^\top\in\R^p$ les $p=6$ covariables et $\bm{y}_i=(y_i(1),\dots,y_i(T))^\top\in\R^T$ la série complète. Toutes les analyses seront réalisées en R.
+
+\subsection{Régression linéaire multiple}
+
+Modèle de référence ignorant la dépendance temporelle, estimé par moindres carrés ordinaires sur les $n_{\mathrm{train}}\times T$ observations empilées :
+\begin{equation}
+  y_i(t)=\beta_0+\bm{x}_i(t)^\top\bm{\beta}+\varepsilon_i(t),\qquad \varepsilon_i(t)\overset{\text{i.i.d.}}{\sim}\mathcal{N}(0,\sigma^2).
+\end{equation}
+Simple et interprétable, il néglige l'autocorrélation et l'hétérogénéité des séries.
+
+\subsection{Modèle linéaire mixte}
+
+Pour tenir compte de l'appartenance des mesures à une même sortie, un effet aléatoire à la série $b_i$ est ajouté :
+\begin{equation}
+  y_i(t)=\beta_0+\bm{x}_i(t)^\top\bm{\beta}+b_i+\varepsilon_i(t),\qquad b_i\sim\mathcal{N}(0,\sigma_b^2),\quad \varepsilon_i(t)\sim\mathcal{N}(0,\sigma^2),
+\end{equation}
+les $b_i$ et les $\varepsilon_i(t)$ étant tous indépendants. Pour une série de test nouvelle, $b_i$ étant inconnu, la prédiction s'effectue au niveau de la population ($b_i=0$), ce qui limite a priori le gain prédictif par rapport à la régression linéaire multiple tout en améliorant l'inférence sur $\bm{\beta}$.
+
+\subsection{Régression multivariée par réseaux de neurones}
+
+Cette approche prédit la série complète de puissance à partir des covariables :
+\begin{equation}
+  \hat{\bm{y}}_i = f_{\bm{\theta}}\big(\bm{x}_i(1),\dots,\bm{x}_i(T)\big)\in\R^T,
+\end{equation}
+où $f_{\bm{\theta}}$ est entraîné par minimisation de l'erreur sous R avec la bibliothèque \texttt{torch}. Deux architectures seront comparées : un perceptron multicouche (MLP) prenant la série aplatie en entrée, et un réseau convolutif unidimensionnel (1D-CNN) mieux adapté aux motifs temporels. Compte tenu du faible nombre de séries d'apprentissage ($162$), régularisation et arrêt précoce seront mobilisés pour limiter le surapprentissage.
+
+\subsection{Approche par données fonctionnelles (FDA)}
+
+L'analyse de données fonctionnelles considère chaque série comme l'observation d'une courbe continue sur $[1,T]$. Cette représentation permet de tirer parti de la régularité des signaux, de filtrer le bruit et de réduire la dimensionnalité.
+
+\paragraph{Plongement dans un espace fonctionnel :}
+dans une première étape, chaque variable $x_{ij}$ (et la cible $y_i$, traitée de la même façon avec sa propre base) est projetée dans un espace de fonctions engendré par une base de B-splines, adaptée aux courbes non périodiques :
+\begin{equation}
+  x_{ij}(t)\approx\sum_{k=1}^{K_j} c_{ijk}\,\phi_{jk}(t).
+\end{equation}
+Les coefficients $c_{ijk}$ sont estimés par lissage aux moindres carrés pénalisés à l'aide du package R \texttt{fda}. Le nombre de fonctions de base $K_j$ et le paramètre de pénalisation de rugosité seront sélectionnés par validation croisée sur l'échantillon d'apprentissage.
+
+\paragraph{Modèles de régression fonctionnelle :}
+à partir de cette représentation fonctionnelle, deux formulations de régression à réponse fonctionnelle (\emph{FoF}) seront étudiées :
+\begin{itemize}
+  \item \textbf{Modèle concurrent}, où la puissance à l'instant $t$ dépend des covariables au même instant via des coefficients fonctionnels $\beta_j(t)$ :
+  \begin{equation}
+    y_i(t)=\beta_0(t)+\sum_{j=1}^{p}\beta_j(t)\,x_{ij}(t)+\varepsilon_i(t).
+  \end{equation}
+  \item \textbf{Modèle intégral (fonction-sur-fonctions)}, autorisant la puissance à l'instant $t$ à dépendre de toute la trajectoire des covariables :
+  \begin{equation}
+    y_i(t)=\alpha(t)+\sum_{j=1}^{p}\int_1^{T}\beta_j(s,t)\,x_{ij}(s)\,\mathrm{d}s+\varepsilon_i(t).
+  \end{equation}
+  La série complète des covariables étant disponible a posteriori, la prédiction de $y_i(t)$ peut utiliser des valeurs futures.
+\end{itemize}
+Les fonctions coefficients sont elles-mêmes décomposées sur des bases de splines et estimées par moindres carrés pénalisés. L'implémentation en R s'appuiera sur \texttt{fda}, le package \texttt{refund} ainsi que l'approche \texttt{PenFFR}.
+
+\section{Résultats et discussion}
+
+\todo{présentation des résultats comparatifs sur l'échantillon test et par validation croisée, discuter des performances et conclusion}
+
+\begin{thebibliography}{4}\addcontentsline{toc}{section}{Références}
+
+\bibitem[Jacques et Samardzic(2022)]{jacques2022}
+Jacques, J. et Samardzic, S. (2022). Analyzing cycling sensors data through ordinal logistic regression with functional covariates. \emph{Journal of the Royal Statistical Society, Series C}, 71(4), 969--986.
+
+\end{thebibliography}
+
+\end{document}
