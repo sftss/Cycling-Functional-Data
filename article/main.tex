@@ -85,7 +85,7 @@ L'exploration des données met en évidence plusieurs points :
 
 Pour garantir une comparaison équitable entre les quatre méthodes :
 \begin{itemize}
-  \item \textbf{Découpage par série :} en raison de la forte autocorrélation et du cadre multivarié/fonctionnel, l'unité statistique est la série complète. Un tirage aléatoire simple avec la graine fixée à \texttt{2026} partitionne les $n=216$ séries en $n_{\mathrm{train}}=162$ séries d'apprentissage (75\,\%) et $n_{\mathrm{test}}=54$ séries de test (25\,\%).
+  \item \textbf{Découpage par série :} en raison de la forte autocorrélation et du cadre multivarié/fonctionnel, l'unité statistique est la série complète. Un tirage aléatoire simple avec la graine fixée à \texttt{42} partitionne les $n=216$ séries en $n_{\mathrm{train}}=162$ séries d'apprentissage (75\,\%) et $n_{\mathrm{test}}=54$ séries de test (25\,\%).
   \item \textbf{Hyperparamètres et validation croisée :} l'échantillon test n'est utilisé que pour l'évaluation finale. Le réglage des hyperparamètres et l'estimation de la variabilité des performances reposeront sur une validation croisée à $K$ blocs (par série) sur l'échantillon d'apprentissage.
   \item \textbf{Critères de comparaison :} sur l'ensemble des $n_{\mathrm{test}}\times T$ observations de test (séries d'indices $\mathcal{I}_{\mathrm{test}}$), les méthodes seront évaluées selon la $\mathrm{RMSE}$, la $\mathrm{MAE}$ et le $R^2$ :
 \end{itemize}
